@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date
 from decimal import Decimal
 
 from app.database import get_connection
@@ -29,19 +30,44 @@ def criar(dados: TransacaoCreate) -> Transacao:
         conn.close()
 
 
-def listar(categoria: str | None = None) -> list[Transacao]:
-    """Lista transações (data desc). `categoria`: só dígitos = id; senão nome (sem
-    diferenciar maiúsculas). Categoria inexistente resulta em lista vazia."""
-    sql = "SELECT * FROM transacao"
+def listar(
+    categoria: str | None = None,
+    data_inicio: date | None = None,
+    data_fim: date | None = None,
+    valor_min: Decimal | None = None,
+    valor_max: Decimal | None = None,
+) -> list[Transacao]:
+    """Lista transações (data desc, id desc). Todos os filtros são opcionais e combinados
+    por E; limites inclusivos. `categoria`: só dígitos = id; senão nome (sem diferenciar
+    maiúsculas); categoria inexistente resulta em lista vazia.
+
+    A query é montada com fragmentos SQL fixos e valores sempre vinculados (`?`)."""
+    condicoes: list[str] = []
     params: list = []
     if categoria is not None:
         categoria = categoria.strip()
         if categoria.isdigit():
-            sql += " WHERE categoria_id = ?"
+            condicoes.append("categoria_id = ?")
             params.append(int(categoria))
         else:
-            sql += " WHERE categoria_id = (SELECT id FROM categoria WHERE nome = ?)"
+            condicoes.append("categoria_id = (SELECT id FROM categoria WHERE nome = ?)")
             params.append(categoria)
+    if data_inicio is not None:
+        condicoes.append("data >= ?")
+        params.append(data_inicio.isoformat())
+    if data_fim is not None:
+        condicoes.append("data <= ?")
+        params.append(data_fim.isoformat())
+    if valor_min is not None:
+        condicoes.append("valor >= ?")
+        params.append(float(valor_min))
+    if valor_max is not None:
+        condicoes.append("valor <= ?")
+        params.append(float(valor_max))
+
+    sql = "SELECT * FROM transacao"
+    if condicoes:
+        sql += " WHERE " + " AND ".join(condicoes)
     sql += " ORDER BY data DESC, id DESC"
     conn = get_connection()
     try:

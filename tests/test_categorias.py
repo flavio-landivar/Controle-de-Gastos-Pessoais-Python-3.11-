@@ -7,11 +7,6 @@ import app.database as database
 from app.main import app
 
 
-@pytest.fixture
-def db(tmp_path, monkeypatch):
-    monkeypatch.setattr(database, "DB_PATH", tmp_path / "teste.db")
-
-
 def tx(cat=None, data="2026-01-10", desc="T"):
     d = {"data": data, "descricao": desc, "valor": 10, "tipo": "saida"}
     if cat is not None:

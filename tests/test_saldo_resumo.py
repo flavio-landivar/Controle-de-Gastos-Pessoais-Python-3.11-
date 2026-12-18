@@ -1,13 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-import app.database as database
 from app.main import app
-
-
-@pytest.fixture
-def db(tmp_path, monkeypatch):
-    monkeypatch.setattr(database, "DB_PATH", tmp_path / "teste.db")
 
 
 def tx(c, data, valor, tipo, cat=None):

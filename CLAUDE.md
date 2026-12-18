@@ -17,7 +17,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 - Docs interativas: http://127.0.0.1:8000/docs
-- Testes: `pytest`
+- Testes: `pytest` (todos rodam em banco SQLite temporário; o `gastos.db` nunca é tocado). Úteis: `pytest -q` (resumo), `pytest -v` (um por teste), `pytest tests/test_filtros.py` (um arquivo), `pytest -k categoria` (por nome).
 
 ## Estrutura de pastas
 ```
@@ -30,11 +30,26 @@ app/
     transacoes.py    # rotas de /transacoes (inclui filtro ?categoria=)
     categorias.py    # rotas de /categorias
     relatorios.py    # GET /saldo e GET /resumo?mes=YYYY-MM
-tests/               # testes pytest
+tests/               # suíte pytest (ver "Estrutura da suíte de testes")
 spec/                # specs por aula (fonte da verdade das features)
 docs/                # material de apoio
 .claude/commands/    # comandos customizados (/implementar-spec)
 ```
+
+## Estrutura da suíte de testes
+Comando: `pytest` na raiz do projeto (`pytest.ini` define `testpaths = tests`). Resultado esperado: todos passam (78 testes na aula 5).
+```
+tests/
+  conftest.py            # fixture `db` autouse: DB_PATH -> arquivo temporário (isola toda a suíte)
+  test_health.py         # /health e formato do 422
+  test_transacoes.py     # POST/GET/PUT/DELETE, persistência, validação e 404 (aulas 1-2)
+  test_categorias.py     # categorias, categoria_id em transações, filtro por categoria, migração do banco antigo (aula 3)
+  test_saldo_resumo.py   # /saldo e /resumo?mes=, mês vazio, mes inválido (aula 4)
+  test_filtros.py        # filtros combinados (categoria, período, faixa de valor), limites, 422, SQL malicioso (aula 5)
+  test_fluxo.py          # fluxo ponta a ponta: criar -> listar -> filtrar -> resumo -> editar -> excluir
+```
+- Testes usam `fastapi.testclient.TestClient(app)` dentro de `with` (dispara o lifespan e cria as tabelas no banco temporário).
+- Cada feature nova deve vir com testes no arquivo do seu tema; nunca criar banco próprio nem tocar `gastos.db`.
 
 ## Convenções
 - Datas em ISO `YYYY-MM-DD`.
@@ -90,4 +105,10 @@ docs/                # material de apoio
     }
     ```
     `mes` repete o parâmetro recebido; todos os valores são números com 2 casas (`saldo` pode ser negativo); `por_categoria` lista só saídas e é `[]` quando não há saídas no mês. Mês sem transações: `{ "mes": "2030-01", "entradas": 0.0, "saidas": 0.0, "saldo": 0.0, "por_categoria": [] }`. A ordem das chaves no JSON não faz parte do contrato.
+- Filtros e testes (aula 5):
+  - `GET /transacoes` aceita, todos opcionais e combinados por E: `categoria`, `data_inicio`, `data_fim`, `valor_min`, `valor_max`. Limites **inclusivos** (`data_inicio <= data <= data_fim`; `valor_min <= valor <= valor_max`). Ordem do resultado inalterada (`data` desc, `id` desc).
+  - A query é montada com fragmentos SQL fixos e valores sempre vinculados (`?`); nada do usuário é concatenado ao SQL.
+  - Erros (422, `{ "erro": ... }`): "A data_inicio não pode ser posterior à data_fim"; "O valor_min não pode ser maior que o valor_max"; "A data_inicio deve ser válida e estar no formato YYYY-MM-DD" (idem `data_fim`; cobre formato errado e data inexistente); "O valor_min deve ser um número maior ou igual a zero" (idem `valor_max`; cobre não numérico e negativo).
+  - Categoria inexistente combinada com outros filtros continua sendo 200 com `[]`.
+  - Testes: `tests/conftest.py` tem uma fixture `db` **autouse** que aponta `database.DB_PATH` para um arquivo temporário, isolando toda a suíte. Novos testes não devem criar o próprio banco nem tocar `gastos.db`. `pytest.ini` define `testpaths = tests`.
 

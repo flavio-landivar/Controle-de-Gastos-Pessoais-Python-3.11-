@@ -30,6 +30,10 @@ MENSAGENS_CAMPO = {
     "categoria_id": "O categoria_id deve ser um número inteiro",
     "nome": "O nome da categoria não pode ser vazio",
     "mes": "O mês deve estar no formato YYYY-MM (ex.: 2026-08)",
+    "data_inicio": "A data_inicio deve ser válida e estar no formato YYYY-MM-DD",
+    "data_fim": "A data_fim deve ser válida e estar no formato YYYY-MM-DD",
+    "valor_min": "O valor_min deve ser um número maior ou igual a zero",
+    "valor_max": "O valor_max deve ser um número maior ou igual a zero",
 }
 MENSAGENS_ESPECIFICAS = {
     ("valor", "greater_than"): "O valor deve ser maior que zero",
