@@ -6,6 +6,9 @@ from app.database import get_connection
 from app.models import Categoria, CategoriaCreate, CategoriaTotal, Saldo, Transacao, TransacaoCreate
 
 
+MAX_ID_SQLITE = 2**63 - 1  # maior inteiro que o SQLite aceita vincular
+
+
 def _from_row(row) -> Transacao:
     return Transacao(
         id=row["id"],
@@ -46,9 +49,13 @@ def listar(
     params: list = []
     if categoria is not None:
         categoria = categoria.strip()
-        if categoria.isdigit():
-            condicoes.append("categoria_id = ?")
-            params.append(int(categoria))
+        if categoria.isascii() and categoria.isdigit():
+            id_categoria = int(categoria)
+            if id_categoria > MAX_ID_SQLITE:
+                condicoes.append("1 = 0")  # id maior que o suportado: não existe
+            else:
+                condicoes.append("categoria_id = ?")
+                params.append(id_categoria)
         else:
             condicoes.append("categoria_id = (SELECT id FROM categoria WHERE nome = ?)")
             params.append(categoria)

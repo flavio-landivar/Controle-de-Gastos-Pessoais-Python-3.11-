@@ -31,6 +31,8 @@ def listar_transacoes(
     valor_min: Decimal | None = Query(None, ge=0),
     valor_max: Decimal | None = Query(None, ge=0),
 ):
+    if categoria is not None and not categoria.strip():
+        raise HTTPException(status_code=422, detail="A categoria não pode ser vazia")
     if data_inicio and data_fim and data_inicio > data_fim:
         raise HTTPException(status_code=422, detail="A data_inicio não pode ser posterior à data_fim")
     if valor_min is not None and valor_max is not None and valor_min > valor_max:

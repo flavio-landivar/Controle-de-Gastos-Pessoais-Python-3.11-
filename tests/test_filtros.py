@@ -147,3 +147,79 @@ def test_filtros_invalidos_422(client, params, mensagem):
 def test_categoria_com_sql_malicioso_nao_vaza_nem_quebra(client, nome):
     assert descs(client, categoria=nome) == []
     assert len(descs(client)) == 5  # tabela intacta
+
+
+# ---- Robustez do parâmetro categoria (achados da revisão) ----
+
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "²",                             # dígito Unicode que str.isdigit() aceita mas int() rejeita
+        "¹",
+        "9223372036854775807",           # maior inteiro do SQLite
+        "9223372036854775808",           # estoura o SQLite
+        "99999999999999999999999",
+        "-1",
+        "1.5",
+    ],
+)
+def test_categoria_estranha_nao_quebra_e_retorna_vazio(client, valor):
+    r = client.get("/transacoes", params={"categoria": valor})
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+def test_digito_nao_ascii_nao_e_tratado_como_id(client):
+    # '١' (árabe-índico) vale 1 para int(), mas não deve virar o id 1
+    assert descs(client, categoria="١") == []
+    assert descs(client, categoria="1") == ["C", "B", "A"]
+
+
+@pytest.mark.parametrize("vazio", ["", "   "])
+def test_categoria_vazia_422(client, vazio):
+    r = client.get("/transacoes", params={"categoria": vazio})
+    assert r.status_code == 422
+    assert r.json() == {"erro": "A categoria não pode ser vazia"}
+
+
+@pytest.mark.parametrize("param", ["valor_min", "valor_max", "data_inicio", "data_fim"])
+def test_parametros_vazios_422(client, param):
+    r = client.get("/transacoes", params={param: ""})
+    assert r.status_code == 422
+    assert set(r.json()) == {"erro"}
+
+
+@pytest.mark.parametrize("valor", ["nan", "inf", "-inf"])
+def test_valores_especiais_422(client, valor):
+    r = client.get("/transacoes", params={"valor_min": valor})
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("data", ["2026-01-10T10:00:00", "2026-01-10 10:00", "20260110"])
+def test_data_com_horario_ou_sem_hifen_422(client, data):
+    r = client.get("/transacoes", params={"data_inicio": data})
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("valor", [0.29, 19.99, 1.15, 100.05, 33.33])
+def test_limite_inclusivo_em_centavos(client, valor):
+    criar_tx(client, "CENT", "2026-05-01", valor)
+    assert descs(client, valor_min=valor, valor_max=valor) == ["CENT"]
+
+
+def test_erro_de_formato_vem_antes_das_regras_cruzadas(client):
+    r = client.get("/transacoes", params={"data_inicio": "x", "valor_min": 10, "valor_max": 1})
+    assert r.status_code == 422
+    assert r.json() == {"erro": "A data_inicio deve ser válida e estar no formato YYYY-MM-DD"}
+
+
+def test_periodo_invertido_tem_prioridade_sobre_faixa_invertida(client):
+    r = client.get("/transacoes", params={"data_inicio": "2026-03-01", "data_fim": "2026-01-01",
+                                          "valor_min": 10, "valor_max": 1})
+    assert r.json() == {"erro": "A data_inicio não pode ser posterior à data_fim"}
+
+
+def test_expoente_gigante_e_numero_finito_valido(client):
+    # número finito, só muito grande: nenhuma transação o alcança / todas ficam abaixo dele
+    assert descs(client, valor_min="1e999999999999") == []
+    assert descs(client, valor_max="1e999999999999") == ["C", "E", "D", "B", "A"]

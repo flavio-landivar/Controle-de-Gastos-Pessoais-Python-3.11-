@@ -37,7 +37,7 @@ docs/                # material de apoio
 ```
 
 ## Estrutura da suíte de testes
-Comando: `pytest` na raiz do projeto (`pytest.ini` define `testpaths = tests`). Resultado esperado: todos passam (78 testes na aula 5).
+Comando: `pytest` na raiz do projeto (`pytest.ini` define `testpaths = tests`). Resultado esperado: todos passam (106 testes após a revisão da aula 5).
 ```
 tests/
   conftest.py            # fixture `db` autouse: DB_PATH -> arquivo temporário (isola toda a suíte)
@@ -79,10 +79,10 @@ tests/
   - `categoria_id` na transação é **opcional** (nulo permitido). Motivo: manter compatibilidade com as transações existentes e com o contrato das aulas 1–2 (POST/PUT sem categoria continuam válidos). Se informado, deve existir; senão HTTP 422 `{ "erro": "A categoria informada não existe" }`.
   - Filtrar por categoria inexistente (`GET /transacoes?categoria=...`) retorna **200 com lista vazia**, não 404. Motivo: o filtro consulta a coleção (resultado "nenhuma" é válido) e o parâmetro aceita nome ou id, o que tornaria o 404 ambíguo.
   - Tabela `categoria` (`id` AUTOINCREMENT, `nome` único sem diferenciar maiúsculas/minúsculas); `transacao.categoria_id` é FK nula. Bancos antigos são migrados na inicialização (`ALTER TABLE ... ADD COLUMN`), sem perder dados; transações antigas ficam com categoria nula.
-  - Filtro `?categoria=`: valor só com dígitos = id; caso contrário = nome (sem diferenciar maiúsculas, mas **acentos contam**: `alimentacao` != `alimentação`). Categoria cujo nome seja só números só é achada pelo id.
+  - Filtro `?categoria=`: valor só com dígitos = id; caso contrário = nome (a comparação ignora maiúsculas/minúsculas **só ASCII** — `COLLATE NOCASE` do SQLite — e **acentos contam**: `alimentacao` != `alimentação`, `ALIMENTAÇÃO` != `alimentação`). Categoria cujo nome seja só números só é achada pelo id.
   - Mensagens: nome repetido (422) "Já existe uma categoria com esse nome"; nome vazio (422) "O nome da categoria não pode ser vazio"; `categoria_id` não inteiro (422) "O categoria_id deve ser um número inteiro".
   - Fora de escopo até agora: editar/excluir categoria.
-  - `GET /categorias` lista em ordem alfabética (sem diferenciar maiúsculas); o nome é gravado como digitado, sem espaços nas pontas. Unicidade ignora maiúsculas ("Alimentacao" == "alimentacao").
+  - `GET /categorias` lista em ordem alfabética (sem diferenciar maiúsculas); o nome é gravado como digitado, sem espaços nas pontas. Unicidade ignora maiúsculas **só ASCII** ("Alimentacao" == "alimentacao", mas "ÇÃO" != "ção" são categorias distintas — limitação conhecida).
 - Saldo e resumo (aula 4):
   - Cálculos via agregação SQL (`SUM`/`GROUP BY`/`ROUND(..., 2)` em `app/repository.py`), incluindo o saldo e o arredondamento a 2 casas, sem laços em Python; valores saem como número JSON. `saldo = entradas - saidas` e pode ser negativo.
   - `GET /saldo` considera todas as transações. `GET /resumo?mes=YYYY-MM` considera só o mês informado (pela data da transação).
@@ -111,4 +111,7 @@ tests/
   - Erros (422, `{ "erro": ... }`): "A data_inicio não pode ser posterior à data_fim"; "O valor_min não pode ser maior que o valor_max"; "A data_inicio deve ser válida e estar no formato YYYY-MM-DD" (idem `data_fim`; cobre formato errado e data inexistente); "O valor_min deve ser um número maior ou igual a zero" (idem `valor_max`; cobre não numérico e negativo).
   - Categoria inexistente combinada com outros filtros continua sendo 200 com `[]`.
   - Testes: `tests/conftest.py` tem uma fixture `db` **autouse** que aponta `database.DB_PATH` para um arquivo temporário, isolando toda a suíte. Novos testes não devem criar o próprio banco nem tocar `gastos.db`. `pytest.ini` define `testpaths = tests`.
+  - Robustez do filtro `categoria` (revisão da aula 5): "só dígitos" significa dígitos **ASCII** (`²` ou `١` não viram id); id acima de 2^63-1 é tratado como inexistente (200 `[]`); `categoria` vazia ou só espaços -> 422 "A categoria não pode ser vazia" (mesma regra dos demais filtros, cujos valores vazios também dão 422).
+  - Parâmetro repetido na URL (ex.: `?data_inicio=a&data_inicio=b`): vale o último, sem erro.
+  - `valor_min`/`valor_max` aceitam qualquer precisão decimal (não limitada a 2 casas) e notações numéricas do Decimal (`+5`, `.5`, `1e3`); `nan`/`inf` -> 422. Números finitos gigantes são válidos (ex.: `valor_min=1e999999999999` -> `[]`).
 
