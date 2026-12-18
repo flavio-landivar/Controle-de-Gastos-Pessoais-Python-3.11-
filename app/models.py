@@ -2,10 +2,15 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 
 class TransacaoCreate(BaseModel):
+    """Schema de escrita (POST e PUT). Validações centralizadas aqui;
+    as mensagens em português são montadas em app/main.py (MENSAGENS)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     data: date
     descricao: str = Field(min_length=1)
     valor: Decimal = Field(gt=0, decimal_places=2)

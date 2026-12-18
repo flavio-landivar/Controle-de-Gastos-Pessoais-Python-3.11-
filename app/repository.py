@@ -36,3 +36,28 @@ def listar() -> list[Transacao]:
         return [_from_row(r) for r in rows]
     finally:
         conn.close()
+
+
+def atualizar(id: int, dados: TransacaoCreate) -> Transacao | None:
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.execute(
+                "UPDATE transacao SET data = ?, descricao = ?, valor = ?, tipo = ? WHERE id = ?",
+                (dados.data.isoformat(), dados.descricao, float(dados.valor), dados.tipo, id),
+            )
+        if cur.rowcount == 0:
+            return None
+        return Transacao(id=id, **dados.model_dump())
+    finally:
+        conn.close()
+
+
+def excluir(id: int) -> bool:
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.execute("DELETE FROM transacao WHERE id = ?", (id,))
+        return cur.rowcount > 0
+    finally:
+        conn.close()
