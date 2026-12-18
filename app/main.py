@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.database import init_db
-from app.routes import categorias, relatorios, transacoes
+from app.routes import categorias, dashboard, exportacao, relatorios, transacoes
 
 
 @asynccontextmanager
@@ -19,6 +19,8 @@ app = FastAPI(title="Controle de Gastos Pessoais", lifespan=lifespan)
 app.include_router(transacoes.router)
 app.include_router(categorias.router)
 app.include_router(relatorios.router)
+app.include_router(exportacao.router)
+app.include_router(dashboard.router)
 
 # Mensagens legíveis por campo (chave: (campo, tipo do erro Pydantic) ou campo).
 MENSAGENS_CAMPO = {

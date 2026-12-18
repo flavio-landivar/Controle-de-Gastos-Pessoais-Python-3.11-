@@ -23,6 +23,7 @@ uvicorn app.main:app --reload
 ```
 app/
   main.py            # app FastAPI, lifespan (init do banco), handlers de erro 422/404, /health
+  config.py          # configuração por variável de ambiente (GASTOS_DB_PATH)
   database.py        # conexão SQLite (foreign keys ligadas), criação das tabelas e migração
   models.py          # schemas Pydantic
   repository.py      # acesso a dados
@@ -30,6 +31,11 @@ app/
     transacoes.py    # rotas de /transacoes (inclui filtro ?categoria=)
     categorias.py    # rotas de /categorias
     relatorios.py    # GET /saldo e GET /resumo?mes=YYYY-MM
+    exportacao.py    # GET /export.csv (mesmos filtros de GET /transacoes)
+    dashboard.py     # GET / e GET /dashboard (serve static/dashboard.html)
+  static/
+    dashboard.html   # mini-dashboard (Chart.js por CDN, consome /saldo e /resumo)
+Dockerfile, Procfile, .env.example   # deploy (ver "Deploy")
 tests/               # suíte pytest (ver "Estrutura da suíte de testes")
 spec/                # specs por aula (fonte da verdade das features)
 docs/                # material de apoio
@@ -37,7 +43,7 @@ docs/                # material de apoio
 ```
 
 ## Estrutura da suíte de testes
-Comando: `pytest` na raiz do projeto (`pytest.ini` define `testpaths = tests`). Resultado esperado: todos passam (106 testes após a revisão da aula 5).
+Comando: `pytest` na raiz do projeto (`pytest.ini` define `testpaths = tests`). Resultado esperado: todos passam (138 testes na aula 6).
 ```
 tests/
   conftest.py            # fixture `db` autouse: DB_PATH -> arquivo temporário (isola toda a suíte)
@@ -47,6 +53,9 @@ tests/
   test_saldo_resumo.py   # /saldo e /resumo?mes=, mês vazio, mes inválido (aula 4)
   test_filtros.py        # filtros combinados (categoria, período, faixa de valor), limites, 422, SQL malicioso (aula 5)
   test_fluxo.py          # fluxo ponta a ponta: criar -> listar -> filtrar -> resumo -> editar -> excluir
+  test_export.py         # CSV: colunas, filtros, 422, caracteres especiais, proteção contra injeção de fórmula (aula 6)
+  test_dashboard.py      # dashboard HTML servido em / e /dashboard (aula 6)
+  test_config.py         # GASTOS_DB_PATH e ausência de segredos no código (aula 6)
 ```
 - Testes usam `fastapi.testclient.TestClient(app)` dentro de `with` (dispara o lifespan e cria as tabelas no banco temporário).
 - Cada feature nova deve vir com testes no arquivo do seu tema; nunca criar banco próprio nem tocar `gastos.db`.
@@ -114,4 +123,37 @@ tests/
   - Robustez do filtro `categoria` (revisão da aula 5): "só dígitos" significa dígitos **ASCII** (`²` ou `١` não viram id); id acima de 2^63-1 é tratado como inexistente (200 `[]`); `categoria` vazia ou só espaços -> 422 "A categoria não pode ser vazia" (mesma regra dos demais filtros, cujos valores vazios também dão 422).
   - Parâmetro repetido na URL (ex.: `?data_inicio=a&data_inicio=b`): vale o último, sem erro.
   - `valor_min`/`valor_max` aceitam qualquer precisão decimal (não limitada a 2 casas) e notações numéricas do Decimal (`+5`, `.5`, `1e3`); `nan`/`inf` -> 422. Números finitos gigantes são válidos (ex.: `valor_min=1e999999999999` -> `[]`).
+- Exportação CSV e dashboard (aula 6):
+  - `GET /export.csv` aceita exatamente os mesmos filtros de `GET /transacoes` (dependência única `filtros_transacoes` em `app/routes/transacoes.py`: mesma validação e mesmas mensagens 422 `{ "erro": ... }`).
+  - Formato do CSV: módulo `csv` da biblioteca padrão; separador `,`; fim de linha `\r\n`; colunas `id,data,descricao,valor,tipo,categoria_id` (campos da transação); `valor` com 2 casas (`80.50`); `categoria_id` vazio quando nulo; mesma ordem de `GET /transacoes` (data desc, id desc); sem resultados -> só o cabeçalho (200).
+  - Cabeçalhos: `Content-Type: text/csv; charset=utf-8` e `Content-Disposition: attachment; filename="transacoes.csv"`. O corpo começa com BOM UTF-8 (Excel reconhece acentos); ao ler em Python use `utf-8-sig`.
+  - Segurança: `descricao` que começa com `=`, `+`, `-`, `@`, tab ou CR sai com `'` na frente (evita injeção de fórmula em planilhas). Consequência: a descrição exportada difere da original nesses casos.
+  - Dashboard: `GET /` e `GET /dashboard` (fora do OpenAPI) servem `app/static/dashboard.html`: saldo atual (`/saldo`), seletor de mês (padrão: mês atual) e gráfico de rosca de gastos por categoria (`/resumo?mes=`), só saídas. Dados da API entram na página só via `textContent` (sem `innerHTML`). Chart.js 4.4.7 vem de CDN (jsdelivr), **sem SRI** (limitação: depende do CDN; para ambientes restritos, hospede o arquivo em `app/static/`). Mês sem gastos mostra "Sem gastos neste mês".
+
+## Deploy
+- Configuração só por variáveis de ambiente (nenhum segredo no código; hoje o app não tem credenciais):
+  - `GASTOS_DB_PATH`: caminho do arquivo SQLite (padrão: `gastos.db` na raiz). Em produção aponte para um **volume/disco persistente** (SQLite em disco efêmero perde os dados a cada deploy).
+  - Host e porta: `UVICORN_HOST` / `UVICORN_PORT` (nativas do uvicorn) ou `--host/--port`; `Dockerfile` e `Procfile` usam `$PORT` (padrão 8000 no Docker).
+  - `.env.example` documenta as variáveis; `.env` está no `.gitignore`.
+- Rodar sem Docker: `GASTOS_DB_PATH=/dados/gastos.db uvicorn app.main:app --host 0.0.0.0 --port 8000`.
+- Docker: `docker build -t controle-gastos .` e `docker run -p 8000:8000 -v gastos-dados:/data controle-gastos` (o banco fica em `/data/gastos.db`).
+- Plataformas estilo Heroku/Render/Railway: `Procfile` (`web: uvicorn app.main:app --host 0.0.0.0 --port $PORT`) + disco persistente para `GASTOS_DB_PATH`.
+- Não há autenticação: não exponha o app com dados reais na internet sem uma camada de proteção (fora do escopo; extensão futura). A publicação em um provedor específico não está feita neste repositório.
+
+### Passo a passo de deploy
+1. **Escolha onde rodar** e garanta um disco/volume persistente para o SQLite (VPS, Docker com volume, ou PaaS com disco persistente).
+2. **Defina as variáveis de ambiente** no painel da hospedagem (ou num `.env` local copiado de `.env.example`, nunca versionado):
+   | Variável | Para quê | Exemplo |
+   |---|---|---|
+   | `GASTOS_DB_PATH` | arquivo do banco (no volume persistente) | `/data/gastos.db` |
+   | `PORT` (PaaS/Docker/Procfile) ou `UVICORN_PORT` | porta do servidor | `8000` |
+   | `UVICORN_HOST` | interface de rede (`0.0.0.0` para aceitar conexões externas) | `0.0.0.0` |
+3. **Suba o app** (escolha uma):
+   - Direto: `GASTOS_DB_PATH=/data/gastos.db uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}`
+   - Docker: `docker build -t controle-gastos .` e `docker run -d -p 8000:8000 -e PORT=8000 -v gastos-dados:/data controle-gastos`
+   - PaaS: aponte para o repositório; o `Procfile` já define o comando de start.
+4. **Confira**: `GET /health` -> `{"status":"ok"}`; abra `/` (dashboard) e `/docs`; `GET /export.csv` deve baixar o CSV. O banco e as tabelas são criados na primeira inicialização.
+5. **Backup**: copie periodicamente o arquivo de `GASTOS_DB_PATH` (é o único estado do app).
+- Limitações conhecidas: sem autenticação (não exponha dados reais sem proteção), uma única instância (SQLite em arquivo), dashboard depende do CDN do Chart.js.
+- Status: o `Dockerfile` ainda **não foi testado** (não havia Docker na máquina de desenvolvimento); o modo "direto" foi verificado com `GASTOS_DB_PATH`, `UVICORN_HOST` e `UVICORN_PORT` definidos por ambiente.
 

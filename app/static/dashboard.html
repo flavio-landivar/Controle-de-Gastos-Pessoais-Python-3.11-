@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle de Gastos Pessoais</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2330; --muted:#667085; --line:#e4e7ec;
+          --pos:#157f4b; --neg:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151c; --card:#1b202b; --text:#e8ebf1; --muted:#98a2b3; --line:#2a3140;
+            --pos:#4ade80; --neg:#f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         background:var(--bg); color:var(--text); }
+  main { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.4rem; margin: 0 0 20px; }
+  h2 { font-size: 1rem; margin: 0 0 12px; color: var(--muted); font-weight: 600; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  .saldo-atual { font-size: 2.2rem; font-weight: 700; margin: 4px 0 12px; }
+  .pos { color: var(--pos); } .neg { color: var(--neg); }
+  .linha { display:flex; gap:24px; flex-wrap:wrap; color:var(--muted); }
+  .linha strong { display:block; color:var(--text); font-size:1.1rem; }
+  .topo { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  input[type=month] { font: inherit; padding: 6px 8px; border:1px solid var(--line); border-radius:8px;
+                      background:var(--card); color:var(--text); }
+  .grafico { position:relative; height: 320px; }
+  #aviso, #erro { color: var(--muted); text-align:center; padding: 24px 0; }
+  #erro { color: var(--neg); }
+  [hidden] { display:none !important; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Controle de Gastos Pessoais</h1>
+
+  <section class="card" aria-labelledby="t-saldo">
+    <h2 id="t-saldo">Saldo atual (todas as transações)</h2>
+    <div id="saldo" class="saldo-atual">—</div>
+    <div class="linha">
+      <div>Entradas<strong id="entradas">—</strong></div>
+      <div>Saídas<strong id="saidas">—</strong></div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="t-cat">
+    <div class="topo">
+      <h2 id="t-cat">Gastos por categoria</h2>
+      <label>Mês <input type="month" id="mes"></label>
+    </div>
+    <div id="resumo-mes" class="linha" style="margin-bottom:12px"></div>
+    <div class="grafico" id="area-grafico"><canvas id="grafico" role="img" aria-label="Gastos por categoria no mês"></canvas></div>
+    <div id="aviso" hidden>Sem gastos neste mês</div>
+    <div id="erro" hidden></div>
+  </section>
+
+  <p class="linha"><a href="/export.csv">Baixar extrato (CSV)</a> · <a href="/docs">Documentação da API</a></p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+  const $ = (id) => document.getElementById(id);
+  const CORES = ["#4f7cff", "#f5a524", "#2fbf71", "#e5484d", "#8e5cf7", "#18b6c9", "#d6409f", "#8b8f98"];
+  let grafico = null;
+  const css = (nome) => getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
+
+  async function buscar(url) {
+    const r = await fetch(url);
+    const corpo = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(corpo.erro || ("Erro " + r.status));
+    return corpo;
+  }
+
+  function mesAtual() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+  }
+
+  function mostrarErro(msg) {
+    $("erro").textContent = msg;
+    $("erro").hidden = false;
+  }
+
+  async function carregarSaldo() {
+    const s = await buscar("/saldo");
+    const el = $("saldo");
+    el.textContent = brl.format(s.saldo);
+    el.className = "saldo-atual " + (s.saldo < 0 ? "neg" : "pos");
+    $("entradas").textContent = brl.format(s.entradas);
+    $("saidas").textContent = brl.format(s.saidas);
+  }
+
+  async function carregarResumo(mes) {
+    $("erro").hidden = true;
+    const r = await buscar("/resumo?mes=" + encodeURIComponent(mes));
+    $("resumo-mes").textContent = "";
+    [["Entradas", r.entradas], ["Saídas", r.saidas], ["Saldo do mês", r.saldo]].forEach(([nome, v]) => {
+      const d = document.createElement("div");
+      d.append(nome);
+      const forte = document.createElement("strong");
+      forte.textContent = brl.format(v);
+      d.append(forte);
+      $("resumo-mes").append(d);
+    });
+
+    if (grafico) { grafico.destroy(); grafico = null; }
+    const vazio = r.por_categoria.length === 0;
+    $("aviso").hidden = !vazio;
+    $("area-grafico").hidden = vazio;
+    if (vazio) return;
+
+    Chart.defaults.color = css("--text");
+    grafico = new Chart($("grafico"), {
+      type: "doughnut",
+      data: {
+        labels: r.por_categoria.map((c) => c.categoria),
+        datasets: [{ data: r.por_categoria.map((c) => c.total),
+                     backgroundColor: r.por_categoria.map((_, i) => CORES[i % CORES.length]),
+                     borderColor: css("--card") }],
+      },
+      options: {
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: "right" },
+          tooltip: { callbacks: { label: (ctx) => " " + ctx.label + ": " + brl.format(ctx.parsed) } },
+        },
+      },
+    });
+  }
+
+  async function iniciar() {
+    $("mes").value = mesAtual();
+    $("mes").addEventListener("change", () => {
+      if ($("mes").value) carregarResumo($("mes").value).catch((e) => mostrarErro(e.message));
+    });
+    try {
+      await carregarSaldo();
+      await carregarResumo($("mes").value);
+    } catch (e) {
+      mostrarErro(e.message);
+    }
+  }
+  iniciar();
+})();
+</script>
+</body>
+</html>

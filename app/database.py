@@ -1,7 +1,5 @@
 import sqlite3
-from pathlib import Path
-
-DB_PATH = Path(__file__).resolve().parent.parent / "gastos.db"
+from app.config import DB_PATH  # noqa: F401  (atributo do módulo: os testes o substituem)
 
 
 def get_connection() -> sqlite3.Connection:
