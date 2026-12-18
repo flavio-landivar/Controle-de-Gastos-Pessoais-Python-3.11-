@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.database import init_db
-from app.routes import transacoes
+from app.routes import categorias, transacoes
 
 
 @asynccontextmanager
@@ -17,6 +17,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Controle de Gastos Pessoais", lifespan=lifespan)
 app.include_router(transacoes.router)
+app.include_router(categorias.router)
 
 # Mensagens legíveis por campo (chave: (campo, tipo do erro Pydantic) ou campo).
 MENSAGENS_CAMPO = {
@@ -25,6 +26,8 @@ MENSAGENS_CAMPO = {
     "data": "A data deve ser válida e estar no formato YYYY-MM-DD",
     "descricao": "A descrição não pode ser vazia",
     "id": "O id deve ser um número inteiro",
+    "categoria_id": "O categoria_id deve ser um número inteiro",
+    "nome": "O nome da categoria não pode ser vazio",
 }
 MENSAGENS_ESPECIFICAS = {
     ("valor", "greater_than"): "O valor deve ser maior que zero",

@@ -62,7 +62,7 @@ def test_put_altera_e_reflete_no_get(db):
         novo = {"data": "2026-05-05", "descricao": "Editada", "valor": 20, "tipo": "entrada"}
         r = c.put(f"/transacoes/{id_}", json=novo)
         assert r.status_code == 200
-        assert r.json() == {**novo, "id": id_, "valor": 20.0}
+        assert r.json() == {**novo, "id": id_, "valor": 20.0, "categoria_id": None}
         assert c.get("/transacoes").json() == [r.json()]
 
 
