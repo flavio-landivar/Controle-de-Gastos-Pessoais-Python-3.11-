@@ -34,3 +34,19 @@ class CategoriaCreate(BaseModel):
 
 class Categoria(CategoriaCreate):
     id: int
+
+
+class Saldo(BaseModel):
+    entradas: float
+    saidas: float
+    saldo: float
+
+
+class CategoriaTotal(BaseModel):
+    categoria: str
+    total: float
+
+
+class Resumo(Saldo):
+    mes: str
+    por_categoria: list[CategoriaTotal]

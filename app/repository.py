@@ -2,7 +2,7 @@ import sqlite3
 from decimal import Decimal
 
 from app.database import get_connection
-from app.models import Categoria, CategoriaCreate, Transacao, TransacaoCreate
+from app.models import Categoria, CategoriaCreate, CategoriaTotal, Saldo, Transacao, TransacaoCreate
 
 
 def _from_row(row) -> Transacao:
@@ -105,3 +105,52 @@ def listar_categorias() -> list[Categoria]:
         return [Categoria(id=r["id"], nome=r["nome"]) for r in rows]
     finally:
         conn.close()
+
+
+# ---- Saldo e resumo (agregações em SQL) ----
+
+SEM_CATEGORIA = "Sem categoria"
+
+
+def saldo(mes: str | None = None) -> Saldo:
+    """Totais de entradas e saídas (todas as transações, ou só as do mês 'YYYY-MM').
+    Soma, arredondamento (2 casas) e saldo são calculados no SQL."""
+    sql = """
+        SELECT entradas, saidas, ROUND(entradas - saidas, 2) AS saldo FROM (
+            SELECT
+                ROUND(COALESCE(SUM(CASE WHEN tipo = 'entrada' THEN valor END), 0), 2) AS entradas,
+                ROUND(COALESCE(SUM(CASE WHEN tipo = 'saida' THEN valor END), 0), 2) AS saidas
+            FROM transacao
+            {where}
+        )
+    """
+    params: list = []
+    where = ""
+    if mes is not None:
+        where = "WHERE substr(data, 1, 7) = ?"
+        params.append(mes)
+    conn = get_connection()
+    try:
+        row = conn.execute(sql.format(where=where), params).fetchone()
+    finally:
+        conn.close()
+    return Saldo(entradas=row["entradas"], saidas=row["saidas"], saldo=row["saldo"])
+
+
+def gastos_por_categoria(mes: str) -> list[CategoriaTotal]:
+    """Saídas do mês agrupadas por categoria (maior total primeiro; empate por nome)."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT COALESCE(c.nome, ?) AS categoria, ROUND(SUM(t.valor), 2) AS total
+            FROM transacao t LEFT JOIN categoria c ON c.id = t.categoria_id
+            WHERE t.tipo = 'saida' AND substr(t.data, 1, 7) = ?
+            GROUP BY categoria
+            ORDER BY total DESC, categoria COLLATE NOCASE
+            """,
+            (SEM_CATEGORIA, mes),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [CategoriaTotal(categoria=r["categoria"], total=r["total"]) for r in rows]
